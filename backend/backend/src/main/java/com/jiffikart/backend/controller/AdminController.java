@@ -356,9 +356,14 @@ public class AdminController {
     public ResponseEntity<?> approveProduct(@PathVariable Long id) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Product not found"));
+        boolean wasPublishedBefore = product.getStatus() == ProductStatus.PUBLISHED && Boolean.TRUE.equals(product.getIsActive());
         product.setStatus(ProductStatus.PUBLISHED);
         productRepository.save(product);
         notificationService.notifyProductUpdate(id, "Your product '" + product.getName() + "' has been approved!");
+
+        if (!wasPublishedBefore && Boolean.TRUE.equals(product.getIsActive()) && product.getShop() != null) {
+            notificationService.notifyFollowersOfNewProductAsync(product.getId());
+        }
         
         if (product.getShop() != null && product.getMrp() != null && product.getPrice() != null && product.getPrice() < product.getMrp()) {
             notificationService.notifyFollowersOfOffer(

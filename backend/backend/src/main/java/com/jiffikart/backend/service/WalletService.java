@@ -44,24 +44,35 @@ public class WalletService {
 
     @Transactional
     public Wallet addTransaction(Long userId, Double amount, String type, String description) {
+        if (amount == null || amount <= 0) {
+            throw new RuntimeException("Amount must be greater than zero.");
+        }
         Wallet wallet = getWalletByUserId(userId);
+        double currentBalance = wallet.getBalance() != null ? wallet.getBalance() : 0.0;
 
-        if ("debit".equals(type)) {
-            wallet.setBalance(wallet.getBalance() - amount);
+        if ("debit".equalsIgnoreCase(type)) {
+            if (currentBalance < amount) {
+                throw new RuntimeException("Insufficient Jiffy Wallet balance.");
+            }
+            wallet.setBalance(currentBalance - amount);
         } else {
-            wallet.setBalance(wallet.getBalance() + amount);
+            wallet.setBalance(currentBalance + amount);
         }
 
         Transaction t = Transaction.builder()
                 .wallet(wallet)
                 .amount(amount)
-                .type(type)
+                .type(type != null ? type.toLowerCase() : "credit")
                 .description(description)
                 .date(LocalDateTime.now())
                 .status("completed")
                 .build();
 
-        transactionRepository.save(t);
+        Transaction savedTx = transactionRepository.save(t);
+        if (wallet.getTransactions() == null) {
+            wallet.setTransactions(new java.util.ArrayList<>());
+        }
+        wallet.getTransactions().add(0, savedTx);
         return walletRepository.save(wallet);
     }
 }

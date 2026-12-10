@@ -124,6 +124,20 @@ public class UserController {
         }
     }
 
+    // ── VERIFY CONTACT CHANGE (EMAIL / PHONE) ──
+    @PostMapping("/verify-contact-change")
+    public ResponseEntity<?> verifyContactChange(@RequestBody VerifyContactChangeRequest request, Authentication authentication) {
+        User user = getAuthenticatedUser(authentication);
+        try {
+            OtpType otpType = OtpType.valueOf(request.getType().trim().toUpperCase());
+            return ResponseEntity.ok(userService.verifyContactChange(user.getId(), request.getOtp(), otpType));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, "Invalid verification type: " + request.getType()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(new ApiResponse(false, e.getMessage()));
+        }
+    }
+
     // ── CHANGE PASSWORD ──
     @PostMapping("/change-password")
     public ResponseEntity<?> changePassword(@RequestBody PasswordChangeRequest request, Authentication authentication) {

@@ -222,13 +222,26 @@ public class ShopController {
 
     @PostMapping("/customer/shops/{shopId}/follow")
     public ResponseEntity<?> followShop(@PathVariable Long shopId, Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
+            return ResponseEntity.status(401).body(Map.of("error", "Please sign in to follow stores."));
+        }
         try {
             User user = getAuthenticatedUser(authentication);
             jdbcTemplate.update(
-                "INSERT INTO shop_followers (shop_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                "INSERT INTO shop_followers (shop_id, user_id) VALUES (?, ?) ON CONFLICT (shop_id, user_id) DO NOTHING",
                 shopId, user.getId()
             );
-            return ResponseEntity.ok(Map.of("success", true, "message", "Followed shop successfully"));
+            Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM shop_followers WHERE shop_id = ?",
+                Integer.class,
+                shopId
+            );
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Followed shop successfully",
+                "isFollowing", true,
+                "followerCount", count != null ? count : 0
+            ));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
         }
@@ -236,13 +249,26 @@ public class ShopController {
 
     @PostMapping("/customer/shops/{shopId}/unfollow")
     public ResponseEntity<?> unfollowShop(@PathVariable Long shopId, Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
+            return ResponseEntity.status(401).body(Map.of("error", "Please sign in to unfollow stores."));
+        }
         try {
             User user = getAuthenticatedUser(authentication);
             jdbcTemplate.update(
                 "DELETE FROM shop_followers WHERE shop_id = ? AND user_id = ?",
                 shopId, user.getId()
             );
-            return ResponseEntity.ok(Map.of("success", true, "message", "Unfollowed shop successfully"));
+            Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM shop_followers WHERE shop_id = ?",
+                Integer.class,
+                shopId
+            );
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Unfollowed shop successfully",
+                "isFollowing", false,
+                "followerCount", count != null ? count : 0
+            ));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
         }
@@ -284,6 +310,59 @@ public class ShopController {
                 "followerCount", count,
                 "isFollowing", isFollowing,
                 "productCount", productCount
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/shops/{shopId}/followers/count")
+    public ResponseEntity<?> getFollowerCount(@PathVariable Long shopId) {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM shop_followers WHERE shop_id = ?",
+                Integer.class,
+                shopId
+            );
+            return ResponseEntity.ok(Map.of("shopId", shopId, "followerCount", count != null ? count : 0));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/customer/shops/followed")
+    public ResponseEntity<?> getFollowedShops(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            Authentication authentication) {
+        try {
+            User user = getAuthenticatedUser(authentication);
+            int safePage = Math.max(0, page);
+            int safeSize = Math.max(1, Math.min(size, 100));
+            int offset = safePage * safeSize;
+
+            Integer total = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM shop_followers sf JOIN shops s ON s.id = sf.shop_id WHERE sf.user_id = ? AND s.approval_status = 'APPROVED' AND s.is_active = true",
+                Integer.class,
+                user.getId()
+            );
+
+            List<Map<String, Object>> shops = jdbcTemplate.queryForList(
+                "SELECT s.id, s.name, s.image, s.location, s.area, s.city, s.category, s.rating, s.delivery_time AS \"deliveryTime\", sf.followed_at AS \"followedAt\", " +
+                "(SELECT COUNT(*) FROM shop_followers sf2 WHERE sf2.shop_id = s.id) AS \"followerCount\" " +
+                "FROM shop_followers sf " +
+                "JOIN shops s ON s.id = sf.shop_id " +
+                "WHERE sf.user_id = ? AND s.approval_status = 'APPROVED' AND s.is_active = true " +
+                "ORDER BY sf.followed_at DESC NULLS LAST, s.id DESC " +
+                "LIMIT ? OFFSET ?",
+                user.getId(), safeSize, offset
+            );
+
+            return ResponseEntity.ok(Map.of(
+                "content", shops,
+                "page", safePage,
+                "size", safeSize,
+                "totalElements", total != null ? total : 0
             ));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));

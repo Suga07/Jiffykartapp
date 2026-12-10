@@ -106,7 +106,7 @@ public class VerificationService {
                 user.setEnabled(true);
                 userRepository.save(user);
                 logger.info("User with phone {} phoneVerified & enabled set", normalized);
-                if (!wasEnabled) {
+                if (!wasEnabled && user.getEmail() != null && !user.getEmail().isBlank()) {
                     emailService.sendWelcomeEmail(user.getEmail(), user.getName());
                 }
             }, () -> {

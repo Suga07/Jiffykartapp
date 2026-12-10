@@ -19,5 +19,11 @@ public class NotificationDTO {
     @JsonProperty("isRead")
     private boolean isRead;
     private String metadata;
+    private Long shopId;
+    private String shopName;
+    private Long productId;
+    private String productName;
+    private String productImage;
+    private String notificationType;
     private LocalDateTime createdAt;
 }

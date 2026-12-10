@@ -37,6 +37,18 @@ public class Notification {
     @Column(columnDefinition = "TEXT")
     private String metadata; // JSON for additional action data
 
+    @Column(name = "shop_id")
+    private Long shopId;
+
+    @Column(name = "product_id")
+    private Long productId;
+
+    @Column(name = "notification_type", length = 64)
+    private String notificationType;
+
+    @Column(name = "event_id", unique = true, length = 191)
+    private String eventId;
+
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 }

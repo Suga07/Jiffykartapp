@@ -31,14 +31,17 @@ public class RazorpayPaymentService {
 
     private final OrderRepository orderRepository;
     private final OrderService orderService;
+    private final WalletService walletService;
     private final ObjectMapper objectMapper;
     private final RestClient restClient = RestClient.create();
 
     public RazorpayPaymentService(OrderRepository orderRepository,
                                   OrderService orderService,
+                                  WalletService walletService,
                                   ObjectMapper objectMapper) {
         this.orderRepository = orderRepository;
         this.orderService = orderService;
+        this.walletService = walletService;
         this.objectMapper = objectMapper;
     }
 
@@ -134,6 +137,131 @@ public class RazorpayPaymentService {
                 "status", "SUCCESS",
                 "order_id", jiffyOrderId,
                 "razorpay_order_id", trustedOrderId,
+                "razorpay_payment_id", razorpayPaymentId
+        );
+    }
+
+    public Map<String, Object> createWalletTopupOrder(Long userId, Double amount) {
+        validateCredentials();
+
+        if (userId == null) {
+            throw new IllegalArgumentException("User ID is required");
+        }
+        if (amount == null || amount <= 0) {
+            throw new IllegalArgumentException("Amount must be greater than zero");
+        }
+
+        long amountInPaise = BigDecimal.valueOf(amount)
+                .multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact();
+
+        Map<String, Object> notes = new LinkedHashMap<>();
+        notes.put("type", "WALLET_TOPUP");
+        notes.put("user_id", String.valueOf(userId));
+
+        Map<String, Object> requestBody = new LinkedHashMap<>();
+        requestBody.put("amount", amountInPaise);
+        requestBody.put("currency", "INR");
+        requestBody.put("receipt", "WALLET-" + userId + "-" + System.currentTimeMillis());
+        requestBody.put("notes", notes);
+
+        String responseBody = restClient.post()
+                .uri("https://api.razorpay.com/v1/orders")
+                .header(HttpHeaders.AUTHORIZATION, basicAuthHeader())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody)
+                .retrieve()
+                .body(String.class);
+
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            String razorpayOrderId = root.path("id").asText();
+            if (razorpayOrderId == null || razorpayOrderId.isBlank()) {
+                throw new IllegalStateException("Razorpay order id missing from response");
+            }
+
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("key_id", keyId);
+            result.put("razorpay_order_id", razorpayOrderId);
+            result.put("amount", amountInPaise);
+            result.put("currency", "INR");
+            result.put("name", "JiffyKart");
+            result.put("description", "Jiffy Wallet Top-up");
+            return result;
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to parse Razorpay order response", e);
+        }
+    }
+
+    public Map<String, Object> verifyWalletTopup(Long userId,
+                                                 String razorpayOrderId,
+                                                 String razorpayPaymentId,
+                                                 String razorpaySignature) {
+        validateCredentials();
+
+        if (userId == null) {
+            throw new IllegalArgumentException("User ID is required");
+        }
+
+        String payload = razorpayOrderId + "|" + razorpayPaymentId;
+        String expectedSignature = hmacSha256(payload, keySecret);
+
+        boolean valid = MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                razorpaySignature.getBytes(StandardCharsets.UTF_8));
+
+        if (!valid) {
+            throw new IllegalArgumentException("Invalid Razorpay payment signature");
+        }
+
+        // Fetch authoritative order amount & notes from Razorpay
+        String orderResponse = restClient.get()
+                .uri("https://api.razorpay.com/v1/orders/" + razorpayOrderId)
+                .header(HttpHeaders.AUTHORIZATION, basicAuthHeader())
+                .retrieve()
+                .body(String.class);
+
+        double verifiedAmountInRupees;
+        try {
+            JsonNode root = objectMapper.readTree(orderResponse);
+            long amountPaise = root.path("amount").asLong(0);
+            if (amountPaise <= 0) {
+                throw new IllegalStateException("Invalid Razorpay order amount");
+            }
+            String noteUserId = root.path("notes").path("user_id").asText("");
+            if (!noteUserId.isBlank() && !noteUserId.equals(String.valueOf(userId))) {
+                throw new IllegalArgumentException("Payment order does not belong to this user");
+            }
+            verifiedAmountInRupees = BigDecimal.valueOf(amountPaise)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+                    .doubleValue();
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to verify Razorpay order details", e);
+        }
+
+        // Prevent duplicate credit for the same payment ID
+        var existingWallet = walletService.getWalletByUserId(userId);
+        boolean alreadyCredited = existingWallet.getTransactions() != null &&
+                existingWallet.getTransactions().stream()
+                        .anyMatch(tx -> tx.getDescription() != null && tx.getDescription().contains(razorpayPaymentId));
+
+        var updatedWallet = alreadyCredited
+                ? existingWallet
+                : walletService.addTransaction(
+                        userId,
+                        verifiedAmountInRupees,
+                        "credit",
+                        "Wallet Top-up (" + razorpayPaymentId + ")"
+                );
+
+        return Map.of(
+                "verified", true,
+                "status", "SUCCESS",
+                "wallet", updatedWallet,
+                "razorpay_order_id", razorpayOrderId,
                 "razorpay_payment_id", razorpayPaymentId
         );
     }

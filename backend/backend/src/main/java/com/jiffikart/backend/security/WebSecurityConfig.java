@@ -70,6 +70,7 @@ public class WebSecurityConfig {
                         .requestMatchers("/ws/**").permitAll()
                         .requestMatchers("/api/shops", "/api/shops/**").permitAll()
                         .requestMatchers("/api/banners", "/api/banners/**").permitAll()
+                        .requestMatchers("/api/customer/shops/*/follow", "/api/customer/shops/*/unfollow", "/api/customer/shops/followed").hasRole("CUSTOMER")
                         .requestMatchers("/api/customer/shops/**").permitAll()
                         .requestMatchers("/api/customer/products", "/api/customer/products/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/customer/reviews/**").permitAll()

@@ -10,6 +10,7 @@ import com.jiffikart.backend.entity.User;
 import com.jiffikart.backend.repository.UserRepository;
 import com.jiffikart.backend.security.JwtUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -36,6 +37,9 @@ public class AuthService {
 
     @Autowired
     private SmsService smsService;
+
+    @Value("${spring.profiles.active:local}")
+    private String activeProfile;
 
     // ─── REGISTRATION ───
 
@@ -103,24 +107,30 @@ public class AuthService {
 
     public void sendLoginOtp(String phone) {
         String normalized = phone.trim();
-        Optional<User> userOpt = userRepository.findFirstByPhoneOrderByIdAsc(normalized);
-
-        if (userOpt.isEmpty()) {
-            throw new RuntimeException("No account found with this mobile number.");
-        }
-        if (!userOpt.get().getEnabled()) {
-            throw new RuntimeException("Account not verified. Please verify your email first.");
-        }
+        User user = userRepository.findFirstByPhoneOrderByIdAsc(normalized)
+                .orElseGet(() -> {
+                    User newUser = User.builder()
+                            .name(null)
+                            .phone(normalized)
+                            .role(Role.CUSTOMER)
+                            .enabled(true)
+                            .emailVerified(false)
+                            .phoneVerified(false)
+                            .build();
+                    return userRepository.save(newUser);
+                });
 
         // 1. Generate & Save in DB
         String otp = verificationService.generateAndSaveOtp(normalized, OtpType.MOBILE);
-        
+
         // 2. Send SMS via SmsService
         try {
-            smsService.sendSms(normalized, userOpt.get().getName(), otp);
+            smsService.sendSms(normalized, user.getName(), otp);
         } catch (Exception e) {
             System.err.println("Failed to send SMS: " + e.getMessage());
-            // Keep logging the OTP to console so we don't block development/testing if API fails
+            if (!"local".equalsIgnoreCase(activeProfile)) {
+                throw e;
+            }
         }
         
         System.out.println("\n╔══════════════════════════════════════╗");

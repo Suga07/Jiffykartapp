@@ -201,6 +201,17 @@ public class OrderService {
 
         savedOrder.setTotal(finalTotal);
         savedOrder.setItems(items);
+
+        if ("wallet".equalsIgnoreCase(request.getPaymentMethod()) || "jiffy_wallet".equalsIgnoreCase(request.getPaymentMethod())) {
+            walletService.addTransaction(
+                savedOrder.getUser().getId(),
+                finalTotal,
+                "debit",
+                "Order #" + savedOrder.getId()
+            );
+            savedOrder.setPaymentStatus("PAID");
+            savedOrder.setPaymentProvider("WALLET");
+        }
         
         return orderRepository.save(savedOrder);
     }

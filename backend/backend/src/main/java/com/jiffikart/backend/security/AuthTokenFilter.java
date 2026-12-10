@@ -45,11 +45,9 @@ public class AuthTokenFilter extends OncePerRequestFilter {
         System.out.println("REQUEST PATH: " + path);
         if (path.startsWith("/api/auth/") ||
             path.startsWith("/api/public") ||
-            path.startsWith("/api/shops") ||
             path.startsWith("/api/banners") ||
             path.startsWith("/api/notifications") ||
             path.startsWith("/api/customer/products") ||
-            path.startsWith("/api/customer/shops") ||
             path.startsWith("/ws")) {
             filterChain.doFilter(request, response);
             return;

@@ -8,6 +8,8 @@ import com.jiffikart.backend.repository.ProductRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +18,9 @@ import java.util.UUID;
 public class ProductService {
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired
+    private NotificationService notificationService;
 
     // --- Vendor methods ---
 
@@ -31,8 +36,34 @@ public class ProductService {
         return productRepository.findById(id);
     }
 
+    @Transactional
     public Product saveProduct(Product product) {
-        return productRepository.save(product);
+        boolean wasPublishedBefore = false;
+        if (product.getId() != null) {
+            wasPublishedBefore = productRepository.findById(product.getId())
+                    .map(existing -> existing.getStatus() == ProductStatus.PUBLISHED && Boolean.TRUE.equals(existing.getIsActive()))
+                    .orElse(false);
+        }
+
+        Product saved = productRepository.save(product);
+
+        if (!wasPublishedBefore
+                && saved.getStatus() == ProductStatus.PUBLISHED
+                && Boolean.TRUE.equals(saved.getIsActive())
+                && saved.getShop() != null) {
+            Long savedId = saved.getId();
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        notificationService.notifyFollowersOfNewProductAsync(savedId);
+                    }
+                });
+            } else {
+                notificationService.notifyFollowersOfNewProductAsync(savedId);
+            }
+        }
+        return saved;
     }
 
     /**
